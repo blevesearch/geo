@@ -102,6 +102,100 @@ func TestParseGeoJSONShape(t *testing.T) {
 	}
 }
 
+// TestParseGeoJSONShapeValue pins the bytes Value() returns for parsed
+// shapes, and that parsing them again yields the same bytes. The expected
+// values were captured from the json-iterator implementation this package
+// used before moving to encoding/json; the only cases that differ are noted.
+func TestParseGeoJSONShapeValue(t *testing.T) {
+	tests := []struct {
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{input: `{"type":"point","coordinates":[1.5,2.25]}`,
+			want: `{"type":"point","coordinates":[1.5,2.25]}`},
+		// json-iterator wrote these exponents as 1e-07 and -1e-09
+		{input: `{"type":"Point","coordinates":[0.0000001,-1e-9]}`,
+			want: `{"type":"Point","coordinates":[1e-7,-1e-9]}`},
+		{input: `{"type":"point","coordinates":[1e21,123456789012345678901234]}`,
+			want: `{"type":"point","coordinates":[1e+21,1.2345678901234569e+23]}`},
+		{input: `{"type":"point","coordinates":[-0,0]}`,
+			want: `{"type":"point","coordinates":[-0,0]}`},
+		{input: `{"type":"multipoint","coordinates":[[1,2],[3.3333333333333335,4]]}`,
+			want: `{"type":"multipoint","coordinates":[[1,2],[3.3333333333333335,4]]}`},
+		{input: `{"type":"linestring","coordinates":[[1,2],[3,4]]}`,
+			want: `{"type":"linestring","coordinates":[[1,2],[3,4]]}`},
+		{input: `{"type":"multilinestring","coordinates":[[[1,2],[3,4]],[[5,6],[7,8]]]}`,
+			want: `{"type":"multilinestring","coordinates":[[[1,2],[3,4]],[[5,6],[7,8]]]}`},
+		{input: `{"type":"polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}`,
+			want: `{"type":"polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}`},
+		{input: `{"type":"multipolygon","coordinates":[[[[0,0],[10,0],[10,10],[0,10],[0,0]]],[[[20,20],[30,20],[30,30],[20,20]]]]}`,
+			want: `{"type":"multipolygon","coordinates":[[[[0,0],[10,0],[10,10],[0,10],[0,0]]],[[[20,20],[30,20],[30,30],[20,20]]]]}`},
+		{input: `{"type":"circle","coordinates":[1,2],"radius":"100m"}`,
+			want: `{"type":"circle","coordinates":[1,2],"radius":"100m"}`},
+		{input: `{"type":"envelope","coordinates":[[1,10],[10,1]]}`,
+			want: `{"type":"envelope","coordinates":[[1,10],[10,1]]}`},
+		{input: `{"type":"geometrycollection","geometries":[{"type":"point","coordinates":[1,2]},{"type":"linestring","coordinates":[[1,2],[3,4]]},{"type":"circle","coordinates":[1,2],"radius":"1km"}]}`,
+			want: `{"type":"geometrycollection","geometries":[{"type":"point","coordinates":[1,2]},{"type":"linestring","coordinates":[[1,2],[3,4]]},{"type":"circle","coordinates":[1,2],"radius":"1km"}]}`},
+		// unknown fields are dropped
+		{input: `{"type":"point","coordinates":[1,2],"extra":{"a":[1,2,3]}}`,
+			want: `{"type":"point","coordinates":[1,2]}`},
+		// keys match case-insensitively and the type keeps its case
+		{input: `{"TYPE":"POINT","Coordinates":[1,2]}`,
+			want: `{"type":"POINT","coordinates":[1,2]}`},
+		{input: `{"type":"point","coordinates":[null,2]}`,
+			want: `{"type":"point","coordinates":[0,2]}`},
+		{input: `{"type":"point","coordinates":[1,2,3]}`,
+			want: `{"type":"point","coordinates":[1,2,3]}`},
+		{input: `{"type":"point","coordinates":[1,2]}`,
+			want: `{"type":"point","coordinates":[1,2]}`},
+
+		{input: `{"type":"circle","coordinates":[1,2],"radius":"<&>"}`, wantErr: true},
+		{input: `{"type":"point","coordinates":"bad"}`, wantErr: true},
+		{input: `{"type":"point","coordinates":[1,2]`, wantErr: true},
+		{input: `{"type":"polygon","coordinates":[[[0,0],[1,0]]],}`, wantErr: true},
+		{input: `{"type":"point","coordinates":[1,2],"type":"linestring"}`, wantErr: true},
+		{input: `{"type":"point","coordinates":[1,2]} trailing`, wantErr: true},
+	}
+
+	for i, test := range tests {
+		shape, err := ParseGeoJSONShape([]byte(test.input))
+		if test.wantErr {
+			if err == nil {
+				t.Errorf("case %d: expected an error for %s", i, test.input)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("case %d: unexpected error: %v", i, err)
+			continue
+		}
+		got, err := shape.Value()
+		if err != nil {
+			t.Errorf("case %d: unexpected Value error: %v", i, err)
+			continue
+		}
+		if string(got) != test.want {
+			t.Errorf("case %d: expected %s, got %s", i, test.want, got)
+			continue
+		}
+
+		reparsed, err := ParseGeoJSONShape(got)
+		if err != nil {
+			t.Errorf("case %d: reparse error: %v", i, err)
+			continue
+		}
+		again, err := reparsed.Value()
+		if err != nil {
+			t.Errorf("case %d: unexpected Value error after reparse: %v", i, err)
+			continue
+		}
+		if !bytes.Equal(again, got) {
+			t.Errorf("case %d: round trip changed %s to %s", i, got, again)
+		}
+	}
+}
+
 func TestFilterGeoShapesOnRelation(t *testing.T) {
 	// the document holds a point inside the query polygon
 	docShape := NewGeoJsonPoint([]float64{5, 5}).(*Point)
