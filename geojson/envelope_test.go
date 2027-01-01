@@ -140,6 +140,36 @@ func TestEnvelopeIntersects(t *testing.T) {
 	}
 }
 
+func TestEnvelopeLongitudeBounds(t *testing.T) {
+	tests := []struct {
+		west, east, lng float64
+		want            bool
+	}{
+		{-130, 45, 0, true}, // 175 degrees
+		{-130, 50, 0, true}, // 180 degrees
+		{-130, 55, 0, true}, // 185 degrees
+		{-130, 55, 170, false},
+		{-130, 150, 140, true}, // 280 degrees
+		{-130, 150, 170, false},
+		{170, -170, 175, true}, // crosses the date line
+		{170, -170, -175, true},
+		{170, -170, 0, false},
+		{-180, 180, 0, true}, // all longitudes
+	}
+
+	for _, test := range tests {
+		env := NewGeoEnvelope([][]float64{{test.west, 70}, {test.east, -60}})
+		got, err := env.Intersects(NewGeoJsonPoint([]float64{test.lng, 0}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != test.want {
+			t.Errorf("envelope [%v, %v] intersects longitude %v: got %v, want %v",
+				test.west, test.east, test.lng, got, test.want)
+		}
+	}
+}
+
 func TestEnvelopeContains(t *testing.T) {
 	tests := []struct {
 		query  *Envelope

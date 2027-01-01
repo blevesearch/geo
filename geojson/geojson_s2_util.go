@@ -408,7 +408,15 @@ func s2PolylinesFromCoordinates(coordinates [][][]float64) []*s2.Polyline {
 }
 
 func s2RectFromBounds(topLeft, bottomRight []float64) *s2.Rect {
-	rect := s2.EmptyRect()
+	// Preserve the west-to-east span. AddPoint would choose the shorter arc
+	// for envelopes wider than 180 degrees.
+	rect := s2.RectFromDegrees(bottomRight[1], topLeft[0], topLeft[1], bottomRight[0])
+	if rect.IsValid() && !rect.IsEmpty() {
+		return &rect
+	}
+
+	// Keep the previous handling of reversed latitudes and invalid corners.
+	rect = s2.EmptyRect()
 	rect = rect.AddPoint(s2.LatLngFromDegrees(topLeft[1], topLeft[0]))
 	rect = rect.AddPoint(s2.LatLngFromDegrees(bottomRight[1], bottomRight[0]))
 	return &rect
